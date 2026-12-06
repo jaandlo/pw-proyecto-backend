@@ -4,13 +4,19 @@ const projectController = require('../controllers/project.controller');
 const ROLES = require('../utils/constants');
 const { authenticateToken, checkRole } = require('../middleware/auth.middleware');
 
-router.post('/projects/create', authenticateToken, checkRole([ROLES.ADMIN]), projectController.createProject);
-router.put('/projects/update', authenticateToken, checkRole([ROLES.ADMIN]), projectController.updateProject);
-router.delete('/projects/delete/:id', authenticateToken, checkRole([ROLES.ADMIN]), projectController.deleteProject);
-router.get('/projects', authenticateToken, checkRole([ROLES.ADMIN, ROLES.USER]), projectController.getAllProjects);
-router.get('/projects/:id', authenticateToken, checkRole([ROLES.ADMIN, ROLES.USER]), projectController.getProjectById);
+const admin = [authenticateToken, checkRole([ROLES.ADMIN])];
+const anyRole = [authenticateToken, checkRole([ROLES.ADMIN, ROLES.USER])];
 
-router.post('/projects/associate', authenticateToken, checkRole([ROLES.ADMIN]), projectController.assignUsersToProject);
-router.delete('/projects/disassociate', authenticateToken, checkRole([ROLES.ADMIN]), projectController.removeUserFromProject);
+// CRUD de proyectos (prefijo /api/v1/projects)
+router.post('/create', admin, projectController.createProject);
+router.put('/update/:id', admin, projectController.updateProject);
+router.delete('/delete/:id', admin, projectController.deleteProject);
+
+// Asignación de usuarios (antes de '/:id' para evitar conflictos)
+router.post('/associate', admin, projectController.assignUsersToProject);
+router.delete('/disassociate', admin, projectController.removeUserFromProject);
+
+router.get('/', anyRole, projectController.getAllProjects);
+router.get('/:id', anyRole, projectController.getProjectById);
 
 module.exports = router;

@@ -1,6 +1,8 @@
+// Manejador global de errores: siempre responde { message } para que el frontend lo muestre.
 const errorHandler = (err, req, res, next) => {
-    console.error(err.stack);
-    res.status(500).json({ message: 'Algo salió mal', error: err.message });
+    const status = err.status || 500;
+    if (status >= 500) console.error(err.stack);
+    res.status(status).json({ message: err.message || 'Algo salió mal' });
 };
 
 module.exports = errorHandler;

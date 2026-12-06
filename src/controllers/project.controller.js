@@ -2,8 +2,8 @@ const projectService = require('../services/project.service');
 
 exports.createProject = async (req, res, next) => {
     try {
-        const project = await projectService.createProject(req.body);
-        return res.status(201).json({ message: 'Proyecto creado', data: project });
+        const project = await projectService.createProject(req.body, req.user.id);
+        return res.status(201).json({ message: 'Proyecto creado con éxito', data: project });
     } catch (error) {
         next(error);
     }
@@ -11,17 +11,16 @@ exports.createProject = async (req, res, next) => {
 
 exports.updateProject = async (req, res, next) => {
     try {
-        const project = await projectService.updateProject(req.body);
-        return res.status(200).json({ message: 'Proyecto actualizado', data: project });
+        const project = await projectService.updateProject(req.params.id, req.body);
+        return res.status(200).json({ message: 'Proyecto actualizado con éxito', data: project });
     } catch (error) {
         next(error);
     }
-    };
+};
 
 exports.deleteProject = async (req, res, next) => {
     try {
-        const { id } = req.params;
-        const result = await projectService.deleteProject(id);
+        const result = await projectService.deleteProject(req.params.id);
         return res.status(200).json(result);
     } catch (error) {
         next(error);
@@ -30,7 +29,7 @@ exports.deleteProject = async (req, res, next) => {
 
 exports.getAllProjects = async (req, res, next) => {
     try {
-        const projects = await projectService.getAllProjects();
+        const projects = await projectService.getAllProjects(req.user);
         return res.status(200).json({ data: projects });
     } catch (error) {
         next(error);
@@ -39,8 +38,7 @@ exports.getAllProjects = async (req, res, next) => {
 
 exports.getProjectById = async (req, res, next) => {
     try {
-        const { id } = req.params;
-        const project = await projectService.getProjectById(id, req.user.id);
+        const project = await projectService.getProjectById(req.params.id, req.user);
         return res.status(200).json({ data: project });
     } catch (error) {
         next(error);

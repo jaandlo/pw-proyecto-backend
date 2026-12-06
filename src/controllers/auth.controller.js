@@ -1,26 +1,15 @@
 const authService = require('../services/auth.service');
 
+// POST /api/v1/auth/login  -> { message, token, user }
 exports.login = async (req, res, next) => {
     try {
         const { email, password } = req.body;
-        const result = await authService.login(email, password);
-        
-        return res.status(200).json({
-        message: 'Inicio de sesión exitoso',
-        data: result
-        });
-    } catch (error) {
-        next(error);
-    }
-};
+        const { token, user } = await authService.login(email, password);
 
-exports.register = async (req, res, next) => {
-    try {
-        const user = await authService.register(req.body);
-        
-        return res.status(201).json({
-        message: 'Usuario registrado exitosamente',
-        data: user
+        return res.status(200).json({
+            message: 'Inicio de sesión exitoso',
+            token,
+            user
         });
     } catch (error) {
         next(error);

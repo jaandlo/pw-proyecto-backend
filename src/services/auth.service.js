@@ -2,43 +2,36 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const dotenv = require('dotenv');
 const User = require('../models/user.model');
-const RolePermission = require('../models/rolePermission.model');
+const HttpError = require('../utils/httpError');
+const ROLES = require('../utils/constants');
 
 dotenv.config();
 
 const SECRET_KEY = process.env.JWT_SECRET;
 
-exports.loginUser = async (email, password) => {
-    try {
-    // Verificar si el usuario existe
+const ROLE_NAMES = { [ROLES.ADMIN]: 'Administrador', [ROLES.USER]: 'Usuario' };
+
+exports.login = async (email, password) => {
+    if (!email || !password) {
+        throw new HttpError(400, 'Email y contraseña son obligatorios');
+    }
+
     const user = await User.findOne({ where: { email } });
-    if (!user) {
-        throw new Error('Usuario no encontrado');
+    // Mismo mensaje para usuario inexistente o clave errónea (no revela cuál falló)
+    if (!user || !(await bcrypt.compare(password, user.password))) {
+        throw new HttpError(401, 'Credenciales incorrectas');
     }
 
-    // Verificar si la contraseña es correcta
-    const isPasswordValid = await bcrypt.compare(password, user.password);
-    if (!isPasswordValid) {
-        throw new Error('Contraseña incorrecta');
-    }
+    const payload = {
+        id: user.id,
+        nombre: user.nombre,
+        email: user.email,
+        rol_id: user.rol_id
+    };
+    const token = jwt.sign(payload, SECRET_KEY, { expiresIn: '1h' });
 
-    // Consultar los permisos del rol
-    const rolePermissions = await RolePermission.findAll({
-        where: { rol_id: user.rol_id },
-        attributes: ['permiso_id']
-    });
-
-    const permisos = rolePermissions.map(rp => rp.permiso_id);
-
-    // Generar un token JWT
-    const token = jwt.sign(
-        { id: user.id, nombre: user.nombre, email: user.email, rol_id: user.rol_id, permisos },
-        SECRET_KEY,
-        { expiresIn: '1h' }
-    );
-
-    return token;
-    } catch (error) {
-        throw new Error(error.message || 'Error al iniciar sesión');
-    }
+    return {
+        token,
+        user: { ...payload, rol: ROLE_NAMES[user.rol_id] || 'Sin rol' }
+    };
 };

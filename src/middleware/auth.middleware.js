@@ -4,6 +4,7 @@ dotenv.config();
 
 const SECRET_KEY = process.env.JWT_SECRET;
 
+// Verifica el JWT enviado como "Authorization: Bearer <token>"
 const authenticateToken = (req, res, next) => {
     const token = req.header('Authorization')?.split(' ')[1];
 
@@ -13,23 +14,22 @@ const authenticateToken = (req, res, next) => {
 
     jwt.verify(token, SECRET_KEY, (err, user) => {
         if (err) {
-        return res.status(403).json({ message: 'Token no válido' });
+            return res.status(401).json({ message: 'Token no válido o expirado' });
         }
         req.user = user;
         next();
     });
-    };
+};
 
-    const checkRole = (roles) => {
-    return (req, res, next) => {
-        const { rol_id } = req.user;
+// Permite el acceso solo a los roles indicados
+const checkRole = (roles) => (req, res, next) => {
+    const { rol_id } = req.user;
 
-        if (!roles.includes(rol_id)) {
+    if (!roles.includes(rol_id)) {
         return res.status(403).json({ message: 'Acceso denegado, no tienes permiso para realizar esta acción' });
-        }
+    }
 
-        next();
-};
+    next();
 };
 
-module.exports = { authenticateToken, checkRole};
+module.exports = { authenticateToken, checkRole };

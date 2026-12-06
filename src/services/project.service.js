@@ -1,148 +1,120 @@
 const Project = require('../models/project.model');
 const User = require('../models/user.model');
 const UserProject = require('../models/userProject.model');
+require('../models/associations');
 const ROLES = require('../utils/constants');
+const HttpError = require('../utils/httpError');
 
-exports.createProject = async (data) => {
-  try {
-    const project = await Project.create(data);
-    return project;
-  } catch (err) {
-    throw new Error(`Error al crear el proyecto: ${err.message}`);
-  }
+// Incluye los usuarios asignados (sin password ni datos de la tabla intermedia)
+const includeUsers = {
+    model: User,
+    as: 'usuarios',
+    attributes: { exclude: ['password'] },
+    through: { attributes: [] }
 };
 
-exports.getAllProjects = async () => {
-  try {
-    const projects = await Project.findAll({
-      include: [
-        {
-          model: User,
-          as: 'users',
-          attributes: { exclude: ['password'] },
-          through: { attributes: [] }
-        }
-      ]
-    });
-    return projects;
-  } catch (err) {
-    throw new Error(`Error al obtener los proyectos: ${err.message}`);
-  }
-};
-
-exports.getProjectsByUserId = async (userId) => {
-  try {
-    const user = await User.findByPk(userId, {
-      include: [
-        {
-          model: Project,
-          as: 'projects',
-          through: { attributes: [] }
-        }
-      ]
-    });
-
-    if (!user) {
-      throw new Error('Usuario no encontrado');
-    }
-
-    return user.projects;
-  } catch (err) {
-    throw new Error(`Error al obtener los proyectos del usuario: ${err.message}`);
-  }
-};
-
-exports.assignUsersToProject = async (data) => {
-  try {
-    const { projectId, userIds } = data;
-
-    const project = await Project.findByPk(projectId);
+const findProjectOrFail = async (id, options = {}) => {
+    const project = await Project.findByPk(id, options);
     if (!project) {
-      throw new Error('Proyecto no encontrado');
+        throw new HttpError(404, 'Proyecto no encontrado');
     }
-
-    const assignments = userIds.map((userId) => ({
-      projectId,
-      userId
-    }));
-
-    await UserProject.bulkCreate(assignments, { ignoreDuplicates: true });
-    return { message: 'Usuarios asignados al proyecto con éxito' };
-  } catch (err) {
-    throw new Error(`Error al asignar usuarios al proyecto: ${err.message}`);
-  }
+    return project;
 };
 
-exports.removeUserFromProject = async (data) => {
-  try {
-    const { projectId, userId } = data;
+exports.createProject = async (data, adminId) => {
+    const nombre = data.nombre?.trim();
+    const descripcion = data.descripcion?.trim();
+    if (!nombre || !descripcion) {
+        throw new HttpError(400, 'El nombre y la descripción son obligatorios');
+    }
+    return Project.create({ nombre, descripcion, administrador_id: adminId });
+};
 
-    const deletedRows = await UserProject.destroy({
-      where: { projectId, userId }
+// Administrador: todos los proyectos. Usuario: solo los que tiene asignados.
+exports.getAllProjects = async (currentUser) => {
+    if (currentUser.rol_id === ROLES.ADMIN) {
+        return Project.findAll({ include: [includeUsers], order: [['id', 'DESC']] });
+    }
+
+    const assigned = await UserProject.findAll({
+        where: { usuario_id: currentUser.id },
+        attributes: ['proyecto_id']
+    });
+    return Project.findAll({
+        where: { id: assigned.map((a) => a.proyecto_id) },
+        include: [includeUsers],
+        order: [['id', 'DESC']]
+    });
+};
+
+exports.getProjectById = async (id, currentUser) => {
+    const project = await findProjectOrFail(id, {
+        include: [includeUsers, { model: User, as: 'administrador', attributes: ['id', 'nombre', 'email'] }]
     });
 
-    if (!deletedRows) {
-      throw new Error('La asociación entre el usuario y el proyecto no existe');
+    if (currentUser.rol_id !== ROLES.ADMIN) {
+        const isAssigned = project.usuarios.some((u) => u.id === currentUser.id);
+        if (!isAssigned) {
+            throw new HttpError(403, 'No tienes acceso a este proyecto');
+        }
     }
-
-    return { message: 'Usuario desasociado del proyecto con éxito' };
-  } catch (err) {
-    throw new Error(`Error al desasociar el usuario del proyecto: ${err.message}`);
-  }
+    return project;
 };
 
-exports.updateProject = async (data) => {
-  try {
-    const { id, ...updateData } = data;
+exports.updateProject = async (id, data) => {
+    const project = await findProjectOrFail(id);
 
-    const project = await Project.findByPk(id);
-    if (!project) {
-      throw new Error('Proyecto no encontrado');
+    const changes = {};
+    if (data.nombre !== undefined) changes.nombre = data.nombre.trim();
+    if (data.descripcion !== undefined) changes.descripcion = data.descripcion.trim();
+    if (changes.nombre === '' || changes.descripcion === '') {
+        throw new HttpError(400, 'El nombre y la descripción no pueden estar vacíos');
     }
 
-    await project.update(updateData);
+    await project.update(changes);
     return project;
-  } catch (err) {
-    throw new Error(`Error al actualizar el proyecto: ${err.message}`);
-  }
 };
 
 exports.deleteProject = async (id) => {
-  try {
-    const project = await Project.findByPk(id);
-    if (!project) {
-      throw new Error('Proyecto no encontrado');
-    }
+    const project = await findProjectOrFail(id);
 
     // Limpia la tabla intermedia antes de eliminar el proyecto
-    await UserProject.destroy({ where: { projectId: id } });
+    await UserProject.destroy({ where: { proyecto_id: project.id } });
     await project.destroy();
 
     return { message: 'Proyecto eliminado con éxito' };
-  } catch (err) {
-    throw new Error(`Error al eliminar el proyecto: ${err.message}`);
-  }
 };
 
-exports.getProjectById = async (id, userId) => {
-  try {
-    const project = await Project.findByPk(id, {
-      include: [
-        {
-          model: User,
-          as: 'users',
-          attributes: { exclude: ['password'] },
-          through: { attributes: [] }
-        }
-      ]
-    });
+exports.assignUsersToProject = async ({ proyecto_id, userIds }) => {
+    if (!proyecto_id || !Array.isArray(userIds) || userIds.length === 0) {
+        throw new HttpError(400, 'Debes indicar el proyecto y al menos un usuario');
+    }
+    await findProjectOrFail(proyecto_id);
 
-    if (!project) {
-      throw new Error('Proyecto no encontrado');
+    const users = await User.findAll({ where: { id: userIds }, attributes: ['id'] });
+    if (users.length !== new Set(userIds).size) {
+        throw new HttpError(404, 'Alguno de los usuarios indicados no existe');
     }
 
-    return project;
-  } catch (err) {
-    throw new Error(`Error al obtener el proyecto: ${err.message}`);
-  }
+    // Evita duplicados: solo crea las asignaciones que aún no existen
+    const existing = await UserProject.findAll({ where: { proyecto_id, usuario_id: userIds } });
+    const already = new Set(existing.map((e) => e.usuario_id));
+    const toCreate = [...new Set(userIds)]
+        .filter((id) => !already.has(id))
+        .map((usuario_id) => ({ proyecto_id, usuario_id }));
+
+    await UserProject.bulkCreate(toCreate);
+    return { message: 'Usuarios asignados al proyecto con éxito' };
+};
+
+exports.removeUserFromProject = async ({ proyecto_id, usuario_id }) => {
+    if (!proyecto_id || !usuario_id) {
+        throw new HttpError(400, 'Debes indicar el proyecto y el usuario');
+    }
+
+    const deleted = await UserProject.destroy({ where: { proyecto_id, usuario_id } });
+    if (!deleted) {
+        throw new HttpError(404, 'El usuario no está asignado a este proyecto');
+    }
+    return { message: 'Usuario retirado del proyecto con éxito' };
 };

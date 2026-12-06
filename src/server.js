@@ -1,27 +1,26 @@
+const dotenv = require('dotenv');
+dotenv.config();
+
 const sequelize = require('./config/db');
 const app = require('./app');
-const dotenv = require('dotenv');
 require('./models/associations');
-
-dotenv.config();
 
 const PORT = process.env.PORT || 3000;
 
-// Prueba de conexión
-sequelize.authenticate()
-    .then(() => {
+(async () => {
+    try {
+        await sequelize.authenticate();
         console.log('Conectado a PostgreSQL con Sequelize');
+
+        // Sincronización de modelos (no borra datos existentes)
+        await sequelize.sync({ force: false });
+        console.log('Base de datos sincronizada');
+
         app.listen(PORT, () => {
             console.log(`Servidor corriendo en http://localhost:${PORT}`);
         });
-    })
-    .catch(err => console.error('Error conectando a la base de Datos:', err));
-
-// Sincronización de modelos
-sequelize.sync({ force: false })
-    .then(() => {
-        console.log('Base de datos sincronizada');
-    })
-    .catch(err => {
-        console.error('Error al sincronizar la base de datos:', err);
-    });
+    } catch (err) {
+        console.error('Error iniciando el servidor:', err);
+        process.exit(1);
+    }
+})();
